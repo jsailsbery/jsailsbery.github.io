@@ -1,5 +1,5 @@
 <!-- This one file contains the page (HTML), its style (CSS), and the game (JavaScript). -->
-<!-- Updated 2026-12-23: touch controls for phones and tablets, and phone browser layout. -->
+<!-- Updated 2026-12-23: touch controls, automatic full screen on phones, and phone layout. -->
 <!-- Updated 2026-10-01: brawler upgrades, Legend Pass quests, and shared party matches. -->
 <!-- Updated 2026-10-02: pass pages through level 50, Computer Knight gift, and team rosters. -->
 <!-- Updated 2026-09-20: developer 3D studio, skin shop, page rewards, and permanent badge history. -->
@@ -15,6 +15,12 @@
          device-width uses the real screen width, so the narrow-screen layouts below apply.
          viewport-fit=cover lets the touch controls avoid rounded corners and camera notches. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iPhones do not offer full screen for web pages. Opened from the Home Screen instead
+         (Share, then Add to Home Screen), these tags start the game without browser bars. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Secret Legends" />
     <style>
       /* CSS rules change how elements look. A pixel (px) is a small screen unit. */
       canvas {
@@ -8419,20 +8425,43 @@
       // so the button only appears where the browser says full screen is available.
       const fullscreenButton = document.getElementById("touchFullscreen");
       fullscreenButton.hidden = !document.fullscreenEnabled;
-      fullscreenButton.addEventListener("click", async () => {
-        fullscreenButton.blur();
+
+      /** enterFullscreen: fill the whole screen with the page, then try to turn it sideways. */
+      async function enterFullscreen() {
         try {
-          if (document.fullscreenElement) {
-            await document.exitFullscreen();
-          } else {
-            await document.documentElement.requestFullscreen();
-            // Some phones can also hold the screen sideways while the game is full screen.
-            await screen.orientation?.lock?.("landscape").catch(() => {});
-          }
+          await document.documentElement.requestFullscreen();
+          // Some phones can also hold the screen sideways while the game is full screen.
+          await screen.orientation?.lock?.("landscape").catch(() => {});
         } catch {
           /* The browser said no. The game keeps working in the normal page. */
         }
+      }
+
+      fullscreenButton.addEventListener("click", async () => {
+        fullscreenButton.blur();
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        } else {
+          await enterFullscreen();
+        }
       });
+
+      /** autoFullscreen: on touchscreens, tapping Play or Continue also enters full screen.
+       * Browsers allow full screen only right after a tap or click, so it cannot start on its
+       * own when the page opens. A mouse player keeps the normal window.
+       */
+      function autoFullscreen() {
+        if (
+          document.getElementById("app").classList.contains("touch-mode") &&
+          document.fullscreenEnabled &&
+          !document.fullscreenElement
+        ) {
+          enterFullscreen();
+        }
+      }
+      for (const id of ["newMatch", "continueSave"]) {
+        document.getElementById(id).addEventListener("click", autoFullscreen);
+      }
       document.addEventListener("fullscreenchange", () => {
         fullscreenButton.textContent = document.fullscreenElement
           ? "Exit full screen"
