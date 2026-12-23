@@ -1,4 +1,5 @@
 <!-- This one file contains the page (HTML), its style (CSS), and the game (JavaScript). -->
+<!-- Updated 2026-12-23: touch controls for phones and tablets, and phone browser layout. -->
 <!-- Updated 2026-10-01: brawler upgrades, Legend Pass quests, and shared party matches. -->
 <!-- Updated 2026-10-02: pass pages through level 50, Computer Knight gift, and team rosters. -->
 <!-- Updated 2026-09-20: developer 3D studio, skin shop, page rewards, and permanent badge history. -->
@@ -10,6 +11,10 @@
   <head>
     <!-- UTF-8 lets the browser read names and symbols correctly. -->
     <meta charset="utf-8" />
+    <!-- Phones otherwise pretend to be a 980-pixel-wide desktop and shrink the whole page.
+         device-width uses the real screen width, so the narrow-screen layouts below apply.
+         viewport-fit=cover lets the touch controls avoid rounded corners and camera notches. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <style>
       /* CSS rules change how elements look. A pixel (px) is a small screen unit. */
       canvas {
@@ -950,6 +955,111 @@
           margin: 8px;
         }
       }
+      /* Touch controls. JavaScript adds touch-mode to #app on touchscreens; a mouse removes it. */
+      .touch-controls {
+        display: none;
+      }
+      #app.playing.touch-mode .touch-controls {
+        display: block;
+      }
+      /* touch-action: none stops dragging from scrolling the page or pinching from zooming. */
+      #app.playing.touch-mode #gameCanvas,
+      .touch-stick,
+      .touch-button {
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      /* The keyboard tips do not apply to a touchscreen, and the page leaves room for the sticks. */
+      #app.playing.touch-mode .game-instructions {
+        display: none;
+      }
+      #app.playing.touch-mode {
+        padding-bottom: 190px;
+      }
+      /* Fit the 3:2 arena inside the screen. dvh ignores the browser's sliding address bar. */
+      #app.playing.touch-mode #gameCanvas {
+        width: min(calc(100vw - 30px), calc((100vh - 70px) * 1.5));
+        width: min(calc(100vw - 30px), calc((100dvh - 70px) * 1.5));
+        margin: 4px auto;
+      }
+      /* position: fixed pins the sticks to the screen corners, even when the page scrolls.
+         env(safe-area-inset-...) adds space for rounded corners and camera notches. */
+      .touch-stick {
+        position: fixed;
+        bottom: calc(20px + env(safe-area-inset-bottom));
+        width: 132px;
+        height: 132px;
+        border-radius: 50%;
+        background: #ffffff1f;
+        border: 3px solid #ffffff66;
+        z-index: 20;
+      }
+      #moveStick {
+        left: calc(20px + env(safe-area-inset-left));
+      }
+      #aimStick {
+        right: calc(20px + env(safe-area-inset-right));
+        border-color: #ff8a8a99;
+      }
+      /* The knob follows the finger. JavaScript sets --knob-x and --knob-y in pixels. */
+      .stick-knob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 58px;
+        height: 58px;
+        margin: -29px 0 0 -29px;
+        border-radius: 50%;
+        background: #ffffffb3;
+        transform: translate(var(--knob-x, 0px), var(--knob-y, 0px));
+        pointer-events: none;
+      }
+      #aimStick .stick-knob {
+        background: #ff5d5dcc;
+      }
+      .touch-button {
+        position: fixed;
+        z-index: 20;
+        border: 3px solid #ffffff88;
+        background: #3b4658e6;
+        color: #ffffff;
+        font: bold 15px sans-serif;
+      }
+      #touchSuper {
+        right: calc(170px + env(safe-area-inset-right));
+        bottom: calc(96px + env(safe-area-inset-bottom));
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        opacity: 0.6;
+      }
+      /* data-ready shows a charged Super; aria-pressed shows that the next shot uses it. */
+      #touchSuper[data-ready="true"] {
+        background: #ffc400;
+        color: #172031;
+        opacity: 1;
+      }
+      #touchSuper[aria-pressed="true"] {
+        border-color: #ffffff;
+        box-shadow: 0 0 18px 6px #ffc400;
+      }
+      #touchFullscreen {
+        top: calc(10px + env(safe-area-inset-top));
+        right: calc(10px + env(safe-area-inset-right));
+        padding: 8px 12px;
+        border-radius: 10px;
+      }
+      /* On short landscape phones, the arena needs every row. Names stay above health bars. */
+      @media (max-height: 500px) {
+        #app.playing.touch-mode .team-roster {
+          display: none;
+        }
+        #app.playing.touch-mode #returnHub {
+          padding: 6px 12px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1202,6 +1312,22 @@
           <!-- The drawing always uses 600 by 400 pixels, even when CSS scales it down. -->
           <div id="teamRoster" class="team-roster" aria-label="Teams, brawlers and levels"></div>
           <canvas id="gameCanvas" width="600" height="400"></canvas>
+          <!-- Touch controls replace the keyboard and mouse on phones and tablets.
+               CSS keeps them hidden until the device has a touchscreen. -->
+          <div id="touchControls" class="touch-controls">
+            <div id="moveStick" class="touch-stick" role="presentation">
+              <span class="stick-knob"></span>
+            </div>
+            <div id="aimStick" class="touch-stick" role="presentation">
+              <span class="stick-knob"></span>
+            </div>
+            <button class="touch-button" id="touchSuper" type="button" aria-pressed="false">
+              Super
+            </button>
+            <button class="touch-button" id="touchFullscreen" type="button" hidden>
+              Full screen
+            </button>
+          </div>
         </section>
       </main>
       <footer id="hubFooter" class="hub-footer">
@@ -3530,15 +3656,17 @@
         if (!input || Date.now() - input.received > 750) {
           return;
         }
-        const dx = Number(input.keys.includes("d")) - Number(input.keys.includes("a"));
-        const dy = Number(input.keys.includes("s")) - Number(input.keys.includes("w"));
+        const move = limitDirection(
+          Number(input.keys.includes("d")) - Number(input.keys.includes("a")),
+          Number(input.keys.includes("s")) - Number(input.keys.includes("w")),
+        );
         const x = Math.max(
           actor.radius + 1,
-          Math.min(world.width - actor.radius - 1, actor.x + dx * actor.speed),
+          Math.min(world.width - actor.radius - 1, actor.x + move.x * actor.speed),
         );
         const y = Math.max(
           actor.radius + 1,
-          Math.min(world.height - actor.radius - 1, actor.y + dy * actor.speed),
+          Math.min(world.height - actor.radius - 1, actor.y + move.y * actor.speed),
         );
         if (!walls.some((wall) => collidesWithWall(x, actor.y, actor.radius, wall))) {
           actor.x = x;
@@ -3558,12 +3686,14 @@
             if (partyHost()) {
               await partyRequest("snapshot", { snapshot: partySnapshot() });
             } else {
-              const aim = getAimPosition(),
+              // A touch shot carries its own aim; otherwise use the mouse position.
+              const aim = (party.action && touchInput.pendingAim) || getAimPosition(),
                 action = party.action;
               party.action = "";
+              touchInput.pendingAim = null;
               await partyRequest("input", {
                 input: {
-                  keys: ["w", "a", "s", "d"].filter((key) => keys[key]),
+                  keys: heldMoveKeys(),
                   x: aim.x,
                   y: aim.y,
                   action,
@@ -5559,6 +5689,9 @@
       const SAVE_KEY = "mini-brawl-arena.save.v2";
       const SAVE_VERSION = 2; // Change this when the save format changes.
       let pendingSave = null; // A saved match waits here until Continue is clicked.
+      // True while browser storage holds a save this game could not read. Account updates
+      // then stay in memory, so opening a menu cannot silently replace that stored save.
+      let keepUnreadableSave = false;
       let progress = { wins: 0, losses: 0 };
       // Total trophies are the sum of each fighter's trophies. The streak spans brawlers.
       function emptyTrophies() {
@@ -5600,6 +5733,9 @@
 
       /** persistAccountProgress: save profile edits even when Continue is waiting in the hub. */
       function persistAccountProgress() {
+        if (keepUnreadableSave) {
+          return false; // Play, Restart or restoring a save code ends this protection.
+        }
         const metadata = structuredClone({
           account,
           trophies,
@@ -5734,7 +5870,7 @@
             <progress id="trophyProgress" value="${Math.min(total, 100000)}" max="${next ? next.minimum : 100000}">${total}</progress>
             <p>Win streak: <strong id="winStreak">${trophies.streak}</strong></p>
             <p>Next win: +${(nextMode === "solo-10" ? 15 : 10) + trophies.streak * 2} trophies before kill or gold bonuses.</p>
-            <p class="muted">Wins give 10 trophies (15 in Royale) plus 5 extra for each earlier win in your streak.
+            <p class="muted">Wins give 10 trophies (15 in Royale) plus 2 extra for each earlier win in your streak.
               Royale gives +5 for second, +0 for third, and +2 for each of your kills. Second and third preserve your streak.
               Other losses remove 5 trophies and reset the streak. Trophies never go below zero.
               Rewards go to your played brawler and count toward your total.</p></div>
@@ -5996,7 +6132,7 @@
         document.getElementById("hubInfo").innerHTML = `
           <div><div class="brawler-portrait" data-brawler="${selectedBrawlerKey}" style="--brawler-color:${brawler.color}" aria-hidden="true">${brawlerSymbol(selectedBrawlerKey)}</div>
             <span class="eyebrow">Selected brawler</span><h2 class="brawler-name">${brawler.name}</h2>
-            <p class="muted">${brawlerInfo[selectedBrawlerKey].role} · ${brawler.hp * levelScale(brawlerLevel(selectedBrawlerKey))} HP · Level ${brawlerLevel(selectedBrawlerKey)}</p>
+            <p class="muted">${brawlerInfo[selectedBrawlerKey].role} · ${Math.round(brawler.hp * levelScale(brawlerLevel(selectedBrawlerKey)))} HP · Level ${brawlerLevel(selectedBrawlerKey)}</p>
             <p class="muted">${brawler.desc}</p>
             <button class="btn" data-brawler="${selectedBrawlerKey}">Brawler info</button></div>
           <div><span class="eyebrow">Your arena record</span><h2>Ready for the next round?</h2>
@@ -6092,7 +6228,7 @@
             ${wardrobe.unlocked.includes(key) ? "" : lockIcon()}
             <span class="eyebrow">${brawlerInfo[key].role}</span><strong>${brawler.name}</strong>
             <span>${BRAWLER_RARITIES[key]} · ${wardrobe.unlocked.includes(key) ? "Unlocked" : `${brawlerUnlockCost(key)} writing pages`}</span>
-            <span>${brawler.hp * levelScale(brawlerLevel(key))} HP · Level ${brawlerLevel(key)} · ${key === selectedBrawlerKey ? "Selected" : "View brawler"}</span>
+            <span>${Math.round(brawler.hp * levelScale(brawlerLevel(key)))} HP · Level ${brawlerLevel(key)} · ${key === selectedBrawlerKey ? "Selected" : "View brawler"}</span>
             <span>${trophies.brawlers[key]} trophies</span>
           </button>${wardrobe.unlocked.includes(key) ? trophyBadge(trophies.brawlers[key], true, key) : '<span class="rank-badge">Locked · Legend Roads</span>'}</div>`,
           )
@@ -6114,7 +6250,7 @@
             <p>${BRAWLER_RARITIES[key]} · Writing pages: ${currencyIcon("writingPages")}${wardrobe.writingPages}</p>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">${trophyBadge(trophies.brawlers[key], true, key)}<button class="btn" id="brawlerSkinPreview" aria-label="Choose ${brawler.name}'s skin" style="padding:6px;font-size:12px;max-width:140px"><canvas id="brawlerSkinCanvas" width="80" height="70" style="display:block;margin:auto"></canvas><span id="brawlerSkinName"></span><br>Choose skin</button></div>
             ${wardrobe.unlocked.includes(key) ? `<button class="btn play-button" data-select="${key}">Select ${brawler.name}</button>` : `<button class="btn play-button" data-view="roads">Unlock on Legend Roads</button>`}</div>
-          <div><div class="detail-stats"><div class="stat">Health<strong>${brawler.hp * levelScale(brawlerLevel(key))}</strong></div>
+          <div><div class="detail-stats"><div class="stat">Health<strong>${Math.round(brawler.hp * levelScale(brawlerLevel(key)))}</strong></div>
             <div class="stat">Damage to charge Super<strong>${brawler.superReq}</strong></div></div>
             <h3>Attack</h3><p class="muted">${info.attack}</p>
             <h3>Super</h3><p class="muted">${info.super}</p>
@@ -7333,8 +7469,9 @@
             "A saved game is ready. Continue it or start a new match.";
         } catch (error) {
           // Leave the old text alone so a broken save is not immediately erased.
+          keepUnreadableSave = true;
           document.getElementById("saveStatus").textContent =
-            "Could not load a save. You can play or restore a save code.";
+            "Could not load a save. It stays stored until you press Play, restart or restore a save code.";
         }
       }
 
@@ -7351,6 +7488,7 @@
           return;
         }
         pendingSave = null;
+        keepUnreadableSave = false; // Playing replaces an unreadable stored save on purpose.
         document.getElementById("continueSave").hidden = true;
         chooseRandomSkin(selectedBrawlerKey);
         initGame(nextMode, selectedBrawlerKey);
@@ -7373,7 +7511,9 @@
           return;
         }
         try {
-          restoreGame(readSaveCode(document.getElementById("saveCode").value));
+          const restored = readSaveCode(document.getElementById("saveCode").value);
+          keepUnreadableSave = false;
+          restoreGame(restored);
         } catch (error) {
           document.getElementById("saveStatus").textContent =
             "That save code could not be restored. Your current match is unchanged.";
@@ -7394,6 +7534,7 @@
         document.getElementById("restartDialog").close();
         stopBookAnimation();
         pendingSave = null;
+        keepUnreadableSave = false;
         progress = { wins: 0, losses: 0 };
         trophies = emptyTrophies();
         modeTrophies = emptyModeTrophies();
@@ -7456,18 +7597,61 @@
         if (e.code === "Space") {
           // Space normally scrolls a page. Stop that browser action while using it here.
           e.preventDefault();
-          if (
-            gameState === "PLAYING" &&
-            selectedBrawler.superReq &&
-            (player.superCharge >= selectedBrawler.superReq || player.dashCharges > 0)
-          ) {
-            player.superArmed = !player.superArmed; // Toggle armed state
+          // A held key repeats keydown many times a second; only the first press toggles.
+          if (!e.repeat) {
+            toggleSuperArm();
           }
         }
       });
 
+      /** toggleSuperArm: Space and the touch Super button both arm or disarm a charged Super. */
+      function toggleSuperArm() {
+        if (
+          gameState === "PLAYING" &&
+          selectedBrawler.superReq &&
+          (player.superCharge >= selectedBrawler.superReq || player.dashCharges > 0)
+        ) {
+          player.superArmed = !player.superArmed; // Toggle armed state
+        }
+      }
+
       // Releasing a key changes its stored flag to false, so the next step stops moving.
       window.addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
+
+      /** limitDirection: shorten a movement arrow to length 1 without turning it.
+       * Holding W and D adds one step up and one step right. By the Pythagorean theorem that
+       * diagonal is about 1.41 steps long, so diagonal walking used to be 41% faster.
+       */
+      function limitDirection(dx, dy) {
+        // hypot measures the arrow's length: the square root of dx² + dy².
+        const length = Math.hypot(dx, dy);
+        // Dividing both parts by the length keeps the direction but makes the length 1.
+        return length > 1 ? { x: dx / length, y: dy / length } : { x: dx, y: dy };
+      }
+
+      /** playerMoveDirection: combine WASD and the touch stick into one direction up to 1 long. */
+      function playerMoveDirection() {
+        // A true key counts as 1 and a released key as 0, so opposite keys cancel out.
+        return limitDirection(
+          Number(Boolean(keys["d"])) - Number(Boolean(keys["a"])) + touchInput.move.x,
+          Number(Boolean(keys["s"])) - Number(Boolean(keys["w"])) + touchInput.move.y,
+        );
+      }
+
+      /** heldMoveKeys: list the movement keys to send to a party host, including the stick.
+       * The host only understands W, A, S and D, so the stick picks the nearest of eight
+       * directions. 0.38 is about sin(22.5°), the halfway point between two directions.
+       */
+      function heldMoveKeys() {
+        const stick = touchInput.move;
+        const held = {
+          w: keys["w"] || stick.y < -0.38,
+          a: keys["a"] || stick.x < -0.38,
+          s: keys["s"] || stick.y > 0.38,
+          d: keys["d"] || stick.x > 0.38,
+        };
+        return ["w", "a", "s", "d"].filter((key) => held[key]);
+      }
 
       /** rememberPointer: remember the mouse's position on the browser window. */
       function rememberPointer(e) {
@@ -7820,6 +8004,28 @@
         }
       }
 
+      /** knockBack: push a fighter along a straight path, stopping before a wall or map edge.
+       * Checking only the end point let a long push jump over thin walls or leave the map,
+       * so we walk the path in small 4-pixel steps and stop at the first blocked step.
+       */
+      function knockBack(target, angle, distance) {
+        for (let moved = 4; moved <= distance; moved += 4) {
+          const x = target.x + Math.cos(angle) * 4;
+          const y = target.y + Math.sin(angle) * 4;
+          if (
+            x < target.radius ||
+            y < target.radius ||
+            x > world.width - target.radius ||
+            y > world.height - target.radius ||
+            walls.some((wall) => collidesWithWall(x, y, target.radius, wall))
+          ) {
+            return;
+          }
+          target.x = x;
+          target.y = y;
+        }
+      }
+
       /** katanaDash: sweep toward the aim, stopping before any wall or map edge. */
       function katanaDash(actor, angle) {
         let length = 0;
@@ -7941,21 +8147,13 @@
             if (dist <= radius + enemy.radius) {
               hurtActor(enemy, 100 * actorScale(actor), actor);
 
-              // Knockback 2 Blocks (80px)
+              // Knockback 2 Blocks (80px), stopping early at a wall or the map edge.
               const kbAngle = Math.atan2(enemy.y - actor.y, enemy.x - actor.x);
-              const kbX = enemy.x + Math.cos(kbAngle) * (2 * TILE_SIZE);
-              const kbY = enemy.y + Math.sin(kbAngle) * (2 * TILE_SIZE);
-              // Check the destination against walls before moving each coordinate.
-              if (!walls.some((w) => collidesWithWall(kbX, enemy.y, enemy.radius, w))) {
-                enemy.x = kbX;
-              }
-              if (!walls.some((w) => collidesWithWall(enemy.x, kbY, enemy.radius, w))) {
-                enemy.y = kbY;
-              }
+              knockBack(enemy, kbAngle, 2 * TILE_SIZE);
 
               // A one-in-four chance to stun for 180 game steps (three seconds).
               if (Math.random() < 0.25) {
-                enemy.stunTimer = 180;
+                enemy.stunTimer = Math.max(enemy.stunTimer, 180);
               }
 
               removeDefeated(enemy);
@@ -8007,7 +8205,7 @@
 
               // A one-in-five chance to stun for 120 game steps (two seconds).
               if (Math.random() < 0.2) {
-                enemy.stunTimer = 120;
+                enemy.stunTimer = Math.max(enemy.stunTimer, 120);
               }
 
               removeDefeated(enemy);
@@ -8030,6 +8228,259 @@
           executeAttack(player, getAimPosition());
         }
       });
+
+      // TOUCH CONTROLS: phones and tablets have no keyboard or mouse, so on-screen controls
+      // stand in for them. The left stick walks. The right stick aims: drag and let go to shoot
+      // that way, or tap it to shoot the nearest enemy you can see. Super arms the next shot.
+      // Tapping the arena itself still shoots at the tapped spot, just like a mouse click.
+      const touchInput = {
+        move: { x: 0, y: 0 }, // Left stick direction; each part runs from -1 to 1.
+        lastMove: { x: 1, y: 0 }, // The last walking direction, for taps with no enemy in view.
+        aim: null, // Right stick direction and strength while a finger holds it.
+        aimMoved: false, // True once the aim finger leaves the center, so a tap is not a drag.
+        pendingAim: null, // A party guest's touch shot waits here until it is sent to the host.
+        fingers: {}, // Which finger (its pointerId number) holds which stick.
+      };
+      const STICK_REACH = 50; // The knob can travel 50 CSS pixels from the stick's center.
+      const STICK_DEAD_ZONE = 0.25; // Ignore small wobbles near the center of a stick.
+      const AIM_DISTANCE = 6 * TILE_SIZE; // A full pull aims at a spot six tiles away.
+
+      /** setTouchMode: show touch controls after a finger touch, and hide them after a mouse. */
+      function setTouchMode(on) {
+        document.getElementById("app").classList.toggle("touch-mode", on);
+      }
+      // A phone or tablet reports a "coarse" pointer (a finger) that cannot hover.
+      if (window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches) {
+        setTouchMode(true);
+      }
+      // true means "capture": this listener hears every press before the page's own buttons.
+      window.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.pointerType === "touch") {
+            setTouchMode(true);
+          } else if (event.pointerType === "mouse") {
+            setTouchMode(false);
+          }
+        },
+        true,
+      );
+
+      /** moveTouchStick: move a stick's knob under the finger and record its direction. */
+      function moveTouchStick(stick, event) {
+        // Measure from the center of the stick's circle to the finger.
+        const rect = stick.getBoundingClientRect();
+        const dx = event.clientX - (rect.left + rect.width / 2);
+        const dy = event.clientY - (rect.top + rect.height / 2);
+        const length = Math.hypot(dx, dy);
+        // Dividing by the length gives a direction arrow exactly 1 long (none at the center).
+        const direction = length > 0 ? { x: dx / length, y: dy / length } : null;
+        // strength is 0 at the center and 1 at the edge of the ring, even for longer pulls.
+        const strength = Math.min(1, length / STICK_REACH);
+        // Keep the knob inside its ring. CSS custom properties pass its offset to the transform.
+        const knob = Math.min(length, STICK_REACH);
+        stick.style.setProperty("--knob-x", `${direction ? direction.x * knob : 0}px`);
+        stick.style.setProperty("--knob-y", `${direction ? direction.y * knob : 0}px`);
+        if (stick.id === "moveStick") {
+          // Past the dead zone, walk at full speed in the stick's direction.
+          touchInput.move = strength < STICK_DEAD_ZONE ? { x: 0, y: 0 } : direction;
+          if (strength >= STICK_DEAD_ZONE) {
+            touchInput.lastMove = direction;
+          }
+        } else {
+          touchInput.aim = direction ? { ...direction, strength } : null;
+          if (strength >= STICK_DEAD_ZONE) {
+            touchInput.aimMoved = true;
+          }
+        }
+      }
+
+      /** releaseTouchStick: re-center a stick. Letting go of the aim stick may shoot. */
+      function releaseTouchStick(stick, shoot) {
+        stick.style.setProperty("--knob-x", "0px");
+        stick.style.setProperty("--knob-y", "0px");
+        if (stick.id === "moveStick") {
+          touchInput.move = { x: 0, y: 0 };
+          return;
+        }
+        const aim = touchInput.aim;
+        const dragged = touchInput.aimMoved;
+        touchInput.aim = null;
+        touchInput.aimMoved = false;
+        if (!shoot) {
+          return;
+        }
+        if (aim && aim.strength >= STICK_DEAD_ZONE) {
+          // A longer pull aims farther, which matters for lobbed attacks such as Issac's.
+          const distance = AIM_DISTANCE * aim.strength;
+          touchShoot({ x: player.x + aim.x * distance, y: player.y + aim.y * distance });
+        } else if (!dragged) {
+          touchShoot(autoAimPoint());
+        }
+        // Dragging out and back to the center cancels the shot, so nothing happens here.
+      }
+
+      /** autoAimPoint: aim at the nearest opponent the player can see, or straight ahead. */
+      function autoAimPoint() {
+        let best = null;
+        let nearest = Infinity;
+        for (const target of opponentsOf(player)) {
+          // Bushes and camouflage hide fighters, so a tap must not find them either.
+          if (target.inBush || target.invisibleTimer > 0) {
+            continue;
+          }
+          const distance = Math.hypot(target.x - player.x, target.y - player.y);
+          if (distance < nearest) {
+            nearest = distance;
+            best = target;
+          }
+        }
+        if (best) {
+          return { x: best.x, y: best.y };
+        }
+        const facing = touchInput.lastMove;
+        return { x: player.x + facing.x * AIM_DISTANCE, y: player.y + facing.y * AIM_DISTANCE };
+      }
+
+      /** touchShoot: fire a regular attack or the armed Super at a spot on the map. */
+      function touchShoot(aim) {
+        // A party guest sends the shot to the host, which runs the match for everyone.
+        if (party.active && !partyHost()) {
+          party.action = player.superArmed ? "super" : "attack";
+          touchInput.pendingAim = aim;
+          player.superArmed = false;
+          return;
+        }
+        if (player.superArmed) {
+          executeSuperAttack(player, aim);
+        } else {
+          executeAttack(player, aim);
+        }
+      }
+
+      /** resetTouchSticks: let go of both sticks without shooting, as if every finger lifted. */
+      function resetTouchSticks() {
+        touchInput.fingers = {};
+        for (const id of ["moveStick", "aimStick"]) {
+          releaseTouchStick(document.getElementById(id), false);
+        }
+      }
+
+      // Each stick follows one finger. The pointerId number tells fingers apart, so one thumb
+      // can walk while the other aims. Moves and lifts are heard on the whole window because
+      // a finger often slides off the stick's circle while it is still pressed.
+      for (const id of ["moveStick", "aimStick"]) {
+        const stick = document.getElementById(id);
+        stick.addEventListener("pointerdown", (event) => {
+          // preventDefault stops the browser from selecting text or starting a scroll.
+          event.preventDefault();
+          if (Object.values(touchInput.fingers).includes(id)) {
+            return; // This stick already has a finger on it.
+          }
+          touchInput.fingers[event.pointerId] = id;
+          moveTouchStick(stick, event);
+        });
+      }
+      window.addEventListener("pointermove", (event) => {
+        const id = touchInput.fingers[event.pointerId];
+        if (id) {
+          moveTouchStick(document.getElementById(id), event);
+        }
+      });
+      for (const eventName of ["pointerup", "pointercancel"]) {
+        window.addEventListener(eventName, (event) => {
+          const id = touchInput.fingers[event.pointerId];
+          if (!id) {
+            return;
+          }
+          delete touchInput.fingers[event.pointerId];
+          // A cancelled touch (for example, a phone call) must not fire a surprise shot.
+          releaseTouchStick(document.getElementById(id), eventName === "pointerup");
+        });
+      }
+      /** releaseHeldInput: forget held keys and sticks when the page loses the player's attention.
+       * The browser sends no keyup to a page that is in the background, so without this a key
+       * held while switching windows or tabs kept walking until it was pressed again.
+       */
+      function releaseHeldInput() {
+        Object.keys(keys).forEach((key) => delete keys[key]);
+        resetTouchSticks();
+      }
+      window.addEventListener("blur", releaseHeldInput);
+      document.addEventListener("visibilitychange", releaseHeldInput);
+
+      document.getElementById("touchSuper").addEventListener("click", (event) => {
+        toggleSuperArm();
+        // Without blur, a later Space press would also "click" this focused button.
+        event.currentTarget.blur();
+      });
+
+      // Full screen hides the browser's address bar. iPhones do not offer it for web pages,
+      // so the button only appears where the browser says full screen is available.
+      const fullscreenButton = document.getElementById("touchFullscreen");
+      fullscreenButton.hidden = !document.fullscreenEnabled;
+      fullscreenButton.addEventListener("click", async () => {
+        fullscreenButton.blur();
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else {
+            await document.documentElement.requestFullscreen();
+            // Some phones can also hold the screen sideways while the game is full screen.
+            await screen.orientation?.lock?.("landscape").catch(() => {});
+          }
+        } catch {
+          /* The browser said no. The game keeps working in the normal page. */
+        }
+      });
+      document.addEventListener("fullscreenchange", () => {
+        fullscreenButton.textContent = document.fullscreenElement
+          ? "Exit full screen"
+          : "Full screen";
+      });
+
+      /** drawTouchControls: update the Super button and draw the aim guide while aiming. */
+      function drawTouchControls() {
+        // Leaving the match screen lifts the sticks, so a held stick cannot walk in the next match.
+        if (
+          currentScreen !== "game" &&
+          (touchInput.aim || touchInput.move.x || touchInput.move.y)
+        ) {
+          resetTouchSticks();
+        }
+        const button = document.getElementById("touchSuper");
+        const ready = String(
+          Boolean(
+            selectedBrawler.superReq &&
+            (player.superCharge >= selectedBrawler.superReq || player.dashCharges > 0),
+          ),
+        );
+        // Only touch the page when something changed; writing every frame wastes effort.
+        if (button.dataset.ready !== ready) {
+          button.dataset.ready = ready;
+        }
+        const armed = String(Boolean(player.superArmed));
+        if (button.getAttribute("aria-pressed") !== armed) {
+          button.setAttribute("aria-pressed", armed);
+        }
+        const aim = touchInput.aim;
+        if (!aim || aim.strength < STICK_DEAD_ZONE || player.hp <= 0) {
+          return;
+        }
+        // A dashed line from the fighter shows where letting go will shoot.
+        const distance = AIM_DISTANCE * aim.strength;
+        const startX = player.x - camera.x;
+        const startY = player.y - camera.y;
+        ctx.save();
+        ctx.strokeStyle = player.superArmed ? "#ffc400" : "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX + aim.x * distance, startY + aim.y * distance);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       /** executeAttack: let players and bots use their character's regular attack.
        * actor is the character firing; aim gives x and y on the map.
@@ -8100,9 +8551,11 @@
                 // Nearby cone hits do 50 damage; at full range they do 30. Clamp the fraction to 0..1.
                 const distanceRatio = Math.min(1, Math.max(0, dist / range));
                 const damage = Math.round(50 - 20 * distanceRatio) * attackMultiplier(actor);
+                // Credit only the health actually removed, even if this hit defeats the target.
+                const dealt = Math.min(enemy.hp, damage);
 
                 hurtActor(enemy, damage, actor);
-                chargeActor(actor, damage);
+                chargeActor(actor, dealt);
                 removeDefeated(enemy);
               }
             }
@@ -9026,11 +9479,12 @@
 
       /** chargeActor: give damage credit to whoever fired the regular attack. */
       function chargeActor(actor, damage) {
-        if (actor === player) {
-          addSuperCharge(damage);
-        }
         // An older shot may have no owner, and a defeated shooter cannot gain charge.
-        else if (actor && actor.hp > 0) {
+        if (actor === player) {
+          if (player.hp > 0) {
+            addSuperCharge(damage);
+          }
+        } else if (actor && actor.hp > 0) {
           actor.superCharge = Math.min(actor.profile.superReq, actor.superCharge + damage);
         }
       }
@@ -9478,20 +9932,9 @@
           player.stunTimer--;
         } else if (player.hp > 0) {
           // Test a possible position. Up is negative y; down is positive y on a canvas.
-          let pNextX = player.x,
-            pNextY = player.y;
-          if (keys["w"]) {
-            pNextY -= player.speed;
-          }
-          if (keys["s"]) {
-            pNextY += player.speed;
-          }
-          if (keys["a"]) {
-            pNextX -= player.speed;
-          }
-          if (keys["d"]) {
-            pNextX += player.speed;
-          }
+          const move = playerMoveDirection();
+          const pNextX = player.x + move.x * player.speed;
+          const pNextY = player.y + move.y * player.speed;
 
           // Check each axis separately so the player can slide along a wall.
           if (pNextX - player.radius > 0 && pNextX + player.radius < world.width) {
@@ -9558,7 +10001,7 @@
                 const damage = Math.min(enemy.hp, bullet.damage);
                 hurtActor(enemy, damage, player);
                 hit = true;
-                addSuperCharge(damage);
+                chargeActor(player, damage);
                 removeDefeated(enemy);
                 // Stop looking: a projectile hits one character, not every overlapping character.
                 break;
@@ -10070,6 +10513,7 @@
           ctx.restore();
         }
         ctx.restore();
+        drawTouchControls();
       }
 
       // Timers and speeds are measured in 60 Hz simulation ticks, independent
