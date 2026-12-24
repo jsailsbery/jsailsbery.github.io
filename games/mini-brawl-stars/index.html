@@ -1,5 +1,5 @@
 <!-- This one file contains the page (HTML), its style (CSS), and the game (JavaScript). -->
-<!-- Updated 2026-12-23: touch controls, full screen button, landscape only on touchscreens, and phone layout. -->
+<!-- Updated 2026-12-23: touch controls, automatic full screen on phones, and phone layout. -->
 <!-- Updated 2026-10-01: brawler upgrades, Legend Pass quests, and shared party matches. -->
 <!-- Updated 2026-10-02: pass pages through level 50, Computer Knight gift, and team rosters. -->
 <!-- Updated 2026-09-20: developer 3D studio, skin shop, page rewards, and permanent badge history. -->
@@ -1051,61 +1051,11 @@
         border-color: #ffffff;
         box-shadow: 0 0 18px 6px #ffc400;
       }
-      /* Menus have the account button in the top right, so the button sits top center there. */
       #touchFullscreen {
-        display: none;
-        top: calc(8px + env(safe-area-inset-top));
-        left: 50%;
-        transform: translateX(-50%);
-        padding: 8px 14px;
-        border-radius: 10px;
-        background: #ffc400;
-        color: #172031;
-        z-index: 40;
-      }
-      #app.touch-mode #touchFullscreen:not([hidden]) {
-        display: block;
-      }
-      #app.playing #touchFullscreen {
-        left: auto;
+        top: calc(10px + env(safe-area-inset-top));
         right: calc(10px + env(safe-area-inset-right));
-        transform: none;
-      }
-      .mobile-panel {
-        position: fixed;
-        z-index: 60;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        width: min(420px, calc(100vw - 40px));
-        background: #1e314b;
-        border: 2px solid #7ac7ff;
-        border-radius: 16px;
-        padding: 20px;
-        box-shadow: 0 10px 40px #000000aa;
-      }
-      .mobile-panel[hidden] {
-        display: none;
-      }
-      /* Landscape only on touchscreens: an upright screen is covered until it is turned. */
-      .rotate-notice {
-        display: none;
-      }
-      @media (orientation: portrait) {
-        #app.touch-mode .rotate-notice {
-          display: flex;
-          position: fixed;
-          inset: 0;
-          z-index: 80;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 24px;
-          background: #172031;
-          color: #ffffff;
-          font-size: 22px;
-          text-align: center;
-        }
+        padding: 8px 12px;
+        border-radius: 10px;
       }
       /* On short landscape phones, the arena needs every row. Names stay above health bars. */
       @media (max-height: 500px) {
@@ -1380,6 +1330,9 @@
             <button class="touch-button" id="touchSuper" type="button" aria-pressed="false">
               Super
             </button>
+            <button class="touch-button" id="touchFullscreen" type="button" hidden>
+              Full screen
+            </button>
           </div>
         </section>
       </main>
@@ -1426,41 +1379,6 @@
         <button class="btn" id="cancelRestart">Cancel</button
         ><button class="btn" id="confirmRestart">Restart and erase progress</button>
       </dialog>
-      <!-- Phones and tablets only: a full-screen button on every page, help for iPhones,
-           and a notice that covers the page while the device is held upright. -->
-      <button class="touch-button" id="touchFullscreen" type="button" hidden>Full screen</button>
-      <div
-        id="fullscreenTip"
-        class="mobile-panel"
-        role="dialog"
-        aria-labelledby="fullscreenTipTitle"
-        hidden
-      >
-        <h2 id="fullscreenTipTitle">Play full screen on iPhone</h2>
-        <p>
-          Safari on iPhone does not let web games hide its bars. Tap <b>Share</b>, then
-          <b>Add to Home Screen</b>. Open the game from that new icon to play full screen.
-        </p>
-        <button class="btn" id="closeFullscreenTip" type="button">Got it</button>
-      </div>
-      <div id="rotateNotice" class="rotate-notice">
-        <svg viewBox="0 0 64 64" width="96" height="96" aria-hidden="true">
-          <rect
-            x="20"
-            y="6"
-            width="24"
-            height="40"
-            rx="4"
-            fill="none"
-            stroke="#ffffff"
-            stroke-width="3"
-          />
-          <path d="M14 52 Q32 64 50 52" fill="none" stroke="#ffd44d" stroke-width="3" />
-          <path d="M50 52 L44 50 M50 52 L48 46" stroke="#ffd44d" stroke-width="3" />
-        </svg>
-        <p>Turn your device sideways to play.</p>
-        <p class="muted">The match waits while the screen is upright.</p>
-      </div>
     </div>
     <script>
       // The canvas is our drawing paper. JavaScript objects hold the actual game.
@@ -8503,100 +8421,52 @@
         event.currentTarget.blur();
       });
 
-      // FULL SCREEN AND LANDSCAPE: these rules apply only to phones and tablets.
-      // Full screen hides the browser's bars and tabs until the player leaves it, for example
-      // with the phone's back gesture. Browsers allow it only right after a tap, so the first
-      // tap on the page, Play and Continue each ask for it. iPhones do not offer it to web
-      // pages, so there the button explains Add to Home Screen instead.
+      // Full screen hides the browser's address bar. iPhones do not offer it for web pages,
+      // so the button only appears where the browser says full screen is available.
       const fullscreenButton = document.getElementById("touchFullscreen");
-      const portraitQuery = window.matchMedia ? matchMedia("(orientation: portrait)") : null;
-      let firstTapFullscreen = true; // Only the first tap asks; leaving later is respected.
-      let fullscreenPending = false; // One tap must not send two requests.
+      fullscreenButton.hidden = !document.fullscreenEnabled;
 
-      /** isTouchMode: true while the touch controls and the phone rules apply. */
-      function isTouchMode() {
-        return document.getElementById("app").classList.contains("touch-mode");
-      }
-
-      /** fullscreenSupported: ask the browser; older iPads use names starting with "webkit". */
-      function fullscreenSupported() {
-        return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-      }
-
-      /** isFullscreen: the page fills the screen, or it was opened from a Home Screen icon. */
-      function isFullscreen() {
-        return Boolean(
-          document.fullscreenElement ||
-          document.webkitFullscreenElement ||
-          navigator.standalone ||
-          (window.matchMedia && matchMedia("(display-mode: standalone)").matches),
-        );
-      }
-
-      /** updateFullscreenButton: show the button until the game fills the screen. */
-      function updateFullscreenButton() {
-        fullscreenButton.hidden = isFullscreen();
-      }
-
-      /** enterFullscreen: fill the screen with the page, then hold it sideways where allowed. */
+      /** enterFullscreen: fill the whole screen with the page, then try to turn it sideways. */
       async function enterFullscreen() {
-        const page = document.documentElement;
-        fullscreenPending = true;
         try {
-          await (page.requestFullscreen
-            ? page.requestFullscreen()
-            : page.webkitRequestFullscreen());
-          // Android can lock the screen sideways, but only while the page is full screen.
+          await document.documentElement.requestFullscreen();
+          // Some phones can also hold the screen sideways while the game is full screen.
           await screen.orientation?.lock?.("landscape").catch(() => {});
         } catch {
           /* The browser said no. The game keeps working in the normal page. */
         }
-        fullscreenPending = false;
-        updateFullscreenButton();
       }
 
-      /** requestTouchFullscreen: on touchscreens, ask for full screen if it is not on yet. */
-      function requestTouchFullscreen() {
-        if (isTouchMode() && fullscreenSupported() && !isFullscreen() && !fullscreenPending) {
-          enterFullscreen();
-        }
-      }
-
-      fullscreenButton.addEventListener("click", () => {
+      fullscreenButton.addEventListener("click", async () => {
         fullscreenButton.blur();
-        if (!fullscreenSupported()) {
-          document.getElementById("fullscreenTip").hidden = false;
-        } else if (!isFullscreen() && !fullscreenPending) {
-          // The first-tap rule may have asked already during this same tap; once is enough.
-          enterFullscreen();
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        } else {
+          await enterFullscreen();
         }
       });
-      document.getElementById("closeFullscreenTip").addEventListener("click", () => {
-        document.getElementById("fullscreenTip").hidden = true;
-      });
-      for (const id of ["newMatch", "continueSave"]) {
-        document.getElementById(id).addEventListener("click", requestTouchFullscreen);
-      }
-      // A click is a tap the browser trusts for full screen; a touch pointerdown is not,
-      // because it might be the start of a scroll. true hears the tap before any button does.
-      document.addEventListener(
-        "click",
-        () => {
-          if (firstTapFullscreen && isTouchMode()) {
-            firstTapFullscreen = false;
-            requestTouchFullscreen();
-          }
-        },
-        true,
-      );
-      document.addEventListener("fullscreenchange", updateFullscreenButton);
-      document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
-      updateFullscreenButton();
 
-      /** orientationPaused: an upright touchscreen shows the turn-sideways notice and waits. */
-      function orientationPaused() {
-        return Boolean(portraitQuery && portraitQuery.matches && isTouchMode());
+      /** autoFullscreen: on touchscreens, tapping Play or Continue also enters full screen.
+       * Browsers allow full screen only right after a tap or click, so it cannot start on its
+       * own when the page opens. A mouse player keeps the normal window.
+       */
+      function autoFullscreen() {
+        if (
+          document.getElementById("app").classList.contains("touch-mode") &&
+          document.fullscreenEnabled &&
+          !document.fullscreenElement
+        ) {
+          enterFullscreen();
+        }
       }
+      for (const id of ["newMatch", "continueSave"]) {
+        document.getElementById(id).addEventListener("click", autoFullscreen);
+      }
+      document.addEventListener("fullscreenchange", () => {
+        fullscreenButton.textContent = document.fullscreenElement
+          ? "Exit full screen"
+          : "Full screen";
+      });
 
       /** drawTouchControls: update the Super button and draw the aim guide while aiming. */
       function drawTouchControls() {
@@ -10682,10 +10552,7 @@
        */
       function gameLoop(timestamp) {
         // The first picture only sets the clock; later pictures add the time that has passed.
-        if (orientationPaused()) {
-          // An upright phone covers the arena, so the match waits, like a hidden tab.
-          accumulatedTime = 0;
-        } else if (lastFrameTime !== null) {
+        if (lastFrameTime !== null) {
           accumulatedTime += Math.min(MAX_FRAME_MS, Math.max(0, timestamp - lastFrameTime));
           // Run as many full steps as fit. The tiny 1e-7 allowance handles decimal rounding.
           while (accumulatedTime + 1e-7 >= STEP_MS) {
